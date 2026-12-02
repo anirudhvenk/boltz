@@ -41,6 +41,7 @@ boltz = "boltz.main:cli"
 lint = ["ruff"]
 test = ["pytest", "requests"]
 trajectory = ["MDAnalysis>=2.9,<3"]
+openfold = ["zstandard>=0.23,<1"]
 cuda = [
     "cuequivariance_ops_cu12>=0.5.0",
     "cuequivariance_ops_torch_cu12>=0.5.0",

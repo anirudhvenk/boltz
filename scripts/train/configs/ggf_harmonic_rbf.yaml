@@ -1,6 +1,6 @@
 trainer:
   accelerator: gpu
-  devices: 1
+  devices: 4
   num_nodes: 1
   precision: 32
   gradient_clip_val: 10.0
@@ -12,15 +12,18 @@ pretrained: weights/boltz1.ckpt
 resume: null
 matmul_precision: highest
 stream_local_checkpoints: true
-# The training-only source saves last.ckpt at the end of each epoch.
-save_top_k: 0
+# Keep one checkpoint per save interval, named by optimizer step.
+save_top_k: -1
+checkpoint_monitor: null
+checkpoint_filename: "step_{step}"
+checkpoint_every_n_train_steps: 10000
 
 data:
   datasets:
     - _target_: boltz.data.module.training.DatasetConfig
-      target_dir: rcsb_data/trp_cage
+      target_dir: /home/anirudh/trp_cage_ggf/data/trp_cage
       msa_dir: ""
-      trajectory_path: rcsb_data/trp_cage/trp_cage.xtc
+      trajectory_path: /home/anirudh/trp_cage_ggf/data/trp_cage/trp_cage.xtc
       trajectory_ccd_path: &ccd_path experiments/scratch/.cache/boltz/ccd.pkl
       prob: 1.0
       sampler:
@@ -39,8 +42,8 @@ data:
   max_tokens: 20
   max_atoms: 160
   max_seqs: 1
-  samples_per_epoch: 4096
-  batch_size: 256
+  samples_per_epoch: 1310720
+  batch_size: 64  # Per GPU, for 256 samples per optimizer step across four GPUs.
   num_workers: 2
   persistent_workers: true
   prefetch_factor: 1

@@ -1,0 +1,316 @@
+trainer:
+  accelerator: gpu
+  devices: 4
+  num_nodes: 1
+  precision: 32
+  gradient_clip_val: 10.0
+  max_epochs: -1
+  limit_val_batches: 0
+  reload_dataloaders_every_n_epochs: 0
+
+pretrained: weights/boltz1.ckpt
+resume: null
+matmul_precision: highest
+stream_local_checkpoints: true
+# Keep one checkpoint per save interval, named by optimizer step.
+save_top_k: -1
+checkpoint_monitor: null
+checkpoint_filename: "step_{step}"
+checkpoint_every_n_train_steps: 1000
+
+
+data:
+  datasets:
+    - _target_: boltz.data.module.training.DatasetConfig
+      target_dir: data/openfold3_short
+      manifest_path: data/openfold3_short/boltz_manifest.json
+      msa_dir: ""
+      openfold_ccd_path: experiments/scratch/.cache/boltz/ccd.pkl
+      openfold_max_msa_rows: 4096
+      prob: 1.0
+      sampler:
+        _target_: boltz.data.sample.random.RandomSampler
+      cropper: null
+
+  filters: []
+  tokenizer:
+    _target_: boltz.data.tokenize.boltz.BoltzTokenizer
+  featurizer:
+    _target_: boltz.data.feature.featurizer.BoltzFeaturizer
+  symmetries: ""
+  max_tokens: 200
+  max_atoms: 3072
+  max_seqs: 128
+  pad_to_max_tokens: true
+  pad_to_max_atoms: false
+  pad_to_max_seqs: true
+  samples_per_epoch: 430418
+  batch_size: 4  # Per GPU.
+  num_workers: 8
+  persistent_workers: true
+  prefetch_factor: 2
+  pin_memory: true
+  random_seed: 42
+  return_val_symmetries: false
+  min_dist: 2.0
+  max_dist: 22.0
+  num_bins: 64
+  atoms_per_window_queries: 32
+
+model:
+  _target_: boltz.model.models.boltz1.Boltz1
+  atom_s: 128
+  atom_z: 16
+  token_s: 384
+  token_z: 128
+  num_bins: 64
+  atom_feature_dim: 389
+  atoms_per_window_queries: 32
+  atoms_per_window_keys: 128
+  use_kernels: true
+  ema: false
+  structure_prediction_training: true
+  confidence_prediction: false
+  confidence_model_args: {}
+
+  embedder_args:
+    atom_encoder_depth: 3
+    atom_encoder_heads: 4
+
+  msa_args:
+    msa_s: 64
+    msa_blocks: 4
+    msa_dropout: 0.15
+    z_dropout: 0.25
+    pairwise_head_width: 32
+    pairwise_num_heads: 4
+    activation_checkpointing: true
+    offload_to_cpu: false
+
+  pairformer_args:
+    num_blocks: 48
+    num_heads: 16
+    dropout: 0.25
+    activation_checkpointing: true
+    offload_to_cpu: false
+
+  score_model_args:
+    use_energy_head: true
+    ca_rbf:
+      num_basis: 32
+      max_distance: 32.0
+    sigma_data: 16
+    dim_fourier: 256
+    atom_encoder_depth: 3
+    atom_encoder_heads: 4
+    token_transformer_depth: 24
+    token_transformer_heads: 16
+    atom_decoder_depth: 3
+    atom_decoder_heads: 4
+    conditioning_transition_layers: 2
+    activation_checkpointing: false
+    offload_to_cpu: false
+
+  ggf_loss_args:
+    h: 0.1
+    proposal: harmonic
+    # Sample harmonic OU times log-uniformly as in harmonic_diffusion.py.
+    proposal_time_min: 0.01
+    # RateSchedule on all lengths in the OpenFold manifest.
+    # See experiments/scratch/openfold_eigenfold_schedule.py.
+    proposal_time_max_by_length:
+      29: 65.0349437311921
+      30: 69.58490985481617
+      31: 74.289121423615
+      32: 79.14757757067149
+      33: 84.16027756169238
+      34: 89.3272207712943
+      35: 94.64840666411207
+      36: 100.1238347796344
+      37: 105.75350471994821
+      38: 111.53741613976858
+      39: 117.47556873827821
+      40: 123.5679622524103
+      41: 129.814596451289
+      42: 136.21547113160383
+      43: 142.77058611374412
+      44: 149.4799412385521
+      45: 156.34353636458445
+      46: 163.3613713657935
+      47: 170.53344612955556
+      48: 177.8597605549877
+      49: 185.34031455150705
+      50: 192.9751080375912
+      51: 200.76414093971133
+      52: 208.70741319140765
+      53: 216.8049247324883
+      54: 225.05667550833203
+      55: 233.46266546928007
+      56: 242.0228945701039
+      57: 250.73736276953906
+      58: 259.6060700298743
+      59: 268.6290163165908
+      60: 277.8062015980427
+      61: 287.13762584517417
+      62: 296.62328903126956
+      63: 306.2631911317301
+      64: 316.05733212387645
+      65: 326.00571198676863
+      66: 336.108330701053
+      67: 346.36518824881574
+      68: 356.7762846134587
+      69: 367.34161977958354
+      70: 378.0611937328901
+      71: 388.93500646008266
+      72: 399.96305794878765
+      73: 411.1453481874764
+      74: 422.4818771653982
+      75: 433.9726448725173
+      76: 445.6176512994564
+      77: 457.41689643744604
+      78: 469.37038027827765
+      79: 481.4781028142608
+      80: 493.74006403818515
+      81: 506.15626394328353
+      82: 518.726702523201
+      83: 531.4513797719641
+      84: 544.3302956839549
+      85: 557.3634502538846
+      86: 570.5508434767706
+      87: 583.8924753479171
+      88: 597.3883458628935
+      89: 611.0384550175185
+      90: 624.8428028078412
+      91: 638.8013892301278
+      92: 652.9142142808486
+      93: 667.18127795666
+      94: 681.602580254398
+      95: 696.1781211710645
+      96: 710.9079007038165
+      97: 725.7919188499574
+      98: 740.8301756069292
+      99: 756.0226709722991
+      100: 771.3694049437604
+      101: 786.8703775191169
+      102: 802.5255886962813
+      103: 818.3350384732665
+      104: 834.2987268481817
+      105: 850.4166538192243
+      106: 866.6888193846795
+      107: 883.1152235429086
+      108: 899.6958662923511
+      109: 916.4307476315172
+      110: 933.3198675589854
+      111: 950.3632260733963
+      112: 967.5608231734531
+      113: 984.9126588579151
+      114: 1002.4187331255952
+      115: 1020.0790459753597
+      116: 1037.8935974061217
+      117: 1055.8623874168431
+      118: 1073.9854160065267
+      119: 1092.2626831742184
+      120: 1110.6941889190048
+      121: 1129.2799332400084
+      122: 1148.0199161363887
+      123: 1166.9141376073387
+      124: 1185.9625976520845
+      125: 1205.165296269883
+      126: 1224.5222334600196
+      127: 1244.0334092218088
+      128: 1263.6988235545916
+      129: 1283.518476457734
+      130: 1303.4923679306255
+      131: 1323.6204979726815
+      132: 1343.9028665833378
+      133: 1364.339473762051
+      134: 1384.9303195082987
+      135: 1405.6754038215777
+      136: 1426.574726701403
+      137: 1447.6282881473073
+      138: 1468.83608815884
+      139: 1490.1981267355677
+      140: 1511.7144038770705
+      141: 1533.3849195829453
+      142: 1555.2096738528026
+      143: 1577.188666686266
+      144: 1599.3218980829727
+      145: 1621.6093680425704
+      146: 1644.0510765647243
+      147: 1666.6470236491027
+      148: 1689.3972092953927
+      149: 1712.3016335032873
+      150: 1735.3602962724924
+      151: 1758.57319760272
+      152: 1781.940337493697
+      153: 1805.4617159451554
+      154: 1829.137332956834
+      155: 1852.9671885284856
+      156: 1876.9512826598664
+      157: 1901.089615350743
+      158: 1925.3821866008873
+      159: 1949.828996410079
+      160: 1974.4300447781075
+      161: 1999.1853317047637
+      162: 2024.0948571898466
+      163: 2049.1586212331645
+      164: 2074.3766238345293
+      165: 2099.7488649937573
+      166: 2125.27534471067
+      167: 2150.9560629851007
+      168: 2176.791019816877
+      169: 2202.7802152058434
+      170: 2228.923649151836
+      171: 2255.2213216547075
+      172: 2281.6732327143072
+      173: 2308.279382330494
+      174: 2335.039770503128
+      175: 2361.9543972320726
+      176: 2389.023262517195
+      177: 2416.2463663583685
+      178: 2443.623708755468
+      179: 2471.1552897083748
+      180: 2498.8411092169686
+      181: 2526.681167281137
+      182: 2554.675463900768
+      183: 2582.823999075752
+      184: 2611.1267728059856
+      185: 2639.583785091367
+      186: 2668.195035931794
+      187: 2696.960525327173
+      188: 2725.880253277404
+      189: 2754.9542197824017
+      190: 2784.182424842072
+      191: 2813.5648684563316
+      192: 2843.1015506250906
+      193: 2872.79247134827
+      194: 2902.6376306257876
+      195: 2932.6370284575664
+      196: 2962.790664843528
+      197: 2993.0985397836
+      198: 3023.560653277706
+      199: 3054.1770053257796
+    # Boltz-1 conditioning sigma is fixed for every noisy query.
+    conditioning_sigma: 0.1
+
+  training_args:
+    recycling_steps: 0
+    adam_beta_1: 0.9
+    adam_beta_2: 0.95
+    adam_eps: 0.00000001
+    fused_adam: true
+    lr_scheduler: null
+    base_lr: 0.00001
+    energy_head_lr: 0.0001
+
+  validation_args:
+    recycling_steps: 3
+    sampling_steps: 200
+    diffusion_samples: 5
+    symmetry_correction: true
+    run_confidence_sequentially: false
+
+  diffusion_process_args:
+    sigma_data: 16
+
+  diffusion_loss_args: {}

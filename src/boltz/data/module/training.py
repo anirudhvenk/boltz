@@ -12,6 +12,7 @@ from boltz.data.crop.cropper import Cropper
 from boltz.data.feature.featurizer import BoltzFeaturizer
 from boltz.data.feature.symmetry import get_symmetries
 from boltz.data.filter.dynamic.filter import DynamicFilter
+from boltz.data.module.openfold import OpenFoldMonomers
 from boltz.data.module.trajectory import ProteinTrajectory
 from boltz.data.pad import pad_to_max
 from boltz.data.sample.sampler import Sample, Sampler
@@ -27,12 +28,14 @@ class DatasetConfig:
     msa_dir: str
     prob: float
     sampler: Sampler
-    cropper: Cropper
+    cropper: Optional[Cropper]
     filters: Optional[list] = None
     split: Optional[str] = None
     manifest_path: Optional[str] = None
     trajectory_path: Optional[str] = None
     trajectory_ccd_path: Optional[str] = None
+    openfold_ccd_path: Optional[str] = None
+    openfold_max_msa_rows: int = 4096
 
 
 @dataclass
@@ -82,10 +85,17 @@ class Dataset:
     manifest: Manifest
     prob: float
     sampler: Sampler
-    cropper: Cropper
+    cropper: Optional[Cropper]
     tokenizer: Tokenizer
     featurizer: BoltzFeaturizer
     trajectory: Optional[ProteinTrajectory] = None
+    openfold: Optional[OpenFoldMonomers] = None
+
+    def load(self, record: Record) -> Input:
+        """Load the record from its configured structure and MSA source."""
+        if self.openfold is not None:
+            return self.openfold.load(record)
+        return load_input(record, self.target_dir, self.msa_dir)
 
 
 def load_input(record: Record, target_dir: Path, msa_dir: Path) -> Input:
@@ -278,7 +288,7 @@ class TrainingDataset(torch.utils.data.Dataset):
         else:
             sample = next(self.samples[dataset_idx])
             try:
-                input_data = load_input(sample.record, dataset.target_dir, dataset.msa_dir)
+                input_data = dataset.load(sample.record)
             except Exception as e:
                 print(
                     f"Failed to load input for {sample.record.id} with error {e}. Skipping."
@@ -294,7 +304,7 @@ class TrainingDataset(torch.utils.data.Dataset):
 
         # Compute crop
         try:
-            if self.max_tokens is not None:
+            if dataset.cropper is not None and self.max_tokens is not None:
                 tokenized = dataset.cropper.crop(
                     tokenized,
                     max_atoms=self.max_atoms,
@@ -426,7 +436,7 @@ class ValidationDataset(torch.utils.data.Dataset):
 
         # Get the structure
         try:
-            input_data = load_input(record, dataset.target_dir, dataset.msa_dir)
+            input_data = dataset.load(record)
         except Exception as e:
             print(f"Failed to load input for {record.id} with error {e}. Skipping.")
             return self.__getitem__(0)
@@ -440,7 +450,7 @@ class ValidationDataset(torch.utils.data.Dataset):
 
         # Compute crop
         try:
-            if self.crop_validation and (self.max_tokens is not None):
+            if self.crop_validation and dataset.cropper is not None and self.max_tokens is not None:
                 tokenized = dataset.cropper.crop(
                     tokenized,
                     max_tokens=self.max_tokens,
@@ -535,6 +545,15 @@ class BoltzTrainingDataModule(pl.LightningDataModule):
             # Set target_dir
             target_dir = Path(data_config.target_dir)
             msa_dir = Path(data_config.msa_dir)
+            openfold = None
+            if data_config.openfold_ccd_path is not None:
+                if data_config.trajectory_path is not None:
+                    raise ValueError("Choose either an OpenFold dataset or a trajectory.")
+                openfold = OpenFoldMonomers(
+                    target_dir,
+                    Path(data_config.openfold_ccd_path),
+                    data_config.openfold_max_msa_rows,
+                )
 
             if data_config.trajectory_path is not None:
                 if data_config.trajectory_ccd_path is None:
@@ -608,6 +627,7 @@ class BoltzTrainingDataModule(pl.LightningDataModule):
                     data_config.cropper,
                     cfg.tokenizer,
                     cfg.featurizer,
+                    openfold=openfold,
                 )
             )
 
@@ -624,6 +644,7 @@ class BoltzTrainingDataModule(pl.LightningDataModule):
                         data_config.cropper,
                         cfg.tokenizer,
                         cfg.featurizer,
+                        openfold=openfold,
                     )
                 )
 

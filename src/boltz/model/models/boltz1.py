@@ -532,18 +532,26 @@ class Boltz1(LightningModule):
         coords = batch["coords"][:, 0].float()
         ca_mapping = batch["r_set_to_rep_atom"].to(coords)
         token_mask = batch["token_pad_mask"].bool()
+        loss_mask = token_mask if self.ggf_loss.variable_length else None
         if (
             ca_mapping.shape[:2] != token_mask.shape
-            or not token_mask.all()
-            or not (ca_mapping.sum(dim=-1) == 1).all()
+            or (loss_mask is None and not token_mask.all())
+            or not (ca_mapping.sum(dim=-1) == token_mask).all()
         ):
-            msg = "GGF requires an unpadded batch with one resolved Cα per token."
+            msg = "GGF requires one resolved Cα per active token and no mapping for padding."
             raise ValueError(msg)
         # Keep the finite differences in the analytic harmonic target in FP32.
         with torch.autocast(device_type=coords.device.type, enabled=False):
             clean_ca = torch.bmm(ca_mapping, coords)
-            query, target = self.ggf_loss.noising_and_target(clean_ca)
+            query, target = self.ggf_loss.noising_and_target(clean_ca, loss_mask)
         query.requires_grad_(True)
+        if loss_mask is None:
+            centered_query = query - query.mean(dim=1, keepdim=True)
+        else:
+            active = loss_mask.unsqueeze(-1)
+            masked = query.masked_fill(~active, 0)
+            mean = masked.sum(dim=1, keepdim=True) / active.sum(dim=1, keepdim=True)
+            centered_query = (query - mean).masked_fill(~active, 0)
         group_size = getattr(self.training_args, "ggf_conditioning_group_size", 1)
         if type(group_size) is not int or group_size < 1:
             msg = "ggf_conditioning_group_size must be a positive integer."
@@ -552,12 +560,12 @@ class Boltz1(LightningModule):
         energy = self(
             self._ggf_conditioning(batch, multiplicity),
             recycling_steps=recycling_steps,
-            ca_coords=query - query.mean(dim=1, keepdim=True),
+            ca_coords=centered_query,
             sigma=self.ggf_loss.conditioning_sigma,
             diffusion_samples=multiplicity,
         )["energy"]
         (score,) = torch.autograd.grad(-energy.sum(), query, create_graph=True)
-        return self.ggf_loss(score.float(), target)
+        return self.ggf_loss(score.float(), target, loss_mask)
 
     def training_step(self, batch: dict[str, Tensor], batch_idx: int) -> Tensor:
         # Sample recycling steps

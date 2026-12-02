@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import logging
 import os
@@ -12,6 +13,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, Optional, TextIO
+
+if __name__ == "__main__":
+    if not __package__:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    if any(arg == "--config" or arg.startswith("--config=") for arg in sys.argv[1:]):
+        for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+            os.environ.setdefault(name, "2")
 
 import hydra
 import pytorch_lightning as pl
@@ -122,6 +130,24 @@ def _save_run_config(config: DictConfig, run_dir: Path) -> None:
         OmegaConf.save(config, file, resolve=True)
 
 
+class _IntervalModelCheckpoint(ModelCheckpoint):
+    """Apply the configured interval to both ranked and last checkpoints."""
+
+    def on_train_epoch_end(self, trainer: pl.Trainer, pl_module: LightningModule) -> None:
+        if self.every_n_epochs and (trainer.current_epoch + 1) % self.every_n_epochs == 0:
+            super().on_train_epoch_end(trainer, pl_module)
+
+    def on_validation_end(self, trainer: pl.Trainer, pl_module: LightningModule) -> None:
+        if self.every_n_epochs and (trainer.current_epoch + 1) % self.every_n_epochs == 0:
+            super().on_validation_end(trainer, pl_module)
+
+    def _save_last_checkpoint(self, trainer: pl.Trainer, monitor_candidates: dict) -> None:
+        if self.save_last == "link":
+            # A numbered checkpoint captures callback state before the link is updated.
+            self.last_model_path = self.format_checkpoint_name(monitor_candidates, self.CHECKPOINT_NAME_LAST)
+        super()._save_last_checkpoint(trainer, monitor_candidates)
+
+
 class _StreamingCheckpointIO(TorchCheckpointIO):
     """Stream a managed checkpoint to disk before publishing it atomically."""
 
@@ -168,6 +194,14 @@ class TrainConfig:
         Find unused parameters.
     save_top_k : Optional[int]
         Save top k checkpoints.
+    checkpoint_filename : Optional[str]
+        Filename template for saved checkpoints.
+    checkpoint_monitor : Optional[str]
+        Metric used to rank checkpoints.
+    checkpoint_every_n_epochs : Optional[int]
+        Save checkpoints every N epochs. Defaults to one epoch.
+    checkpoint_every_n_train_steps : Optional[int]
+        Save checkpoints every N optimizer steps instead of at epoch end.
     validation_only : bool
         Run validation only.
     debug : bool
@@ -190,6 +224,10 @@ class TrainConfig:
     matmul_precision: Optional[str] = None
     find_unused_parameters: Optional[bool] = False
     save_top_k: Optional[int] = 1
+    checkpoint_filename: Optional[str] = None
+    checkpoint_monitor: Optional[str] = "val/lddt"
+    checkpoint_every_n_epochs: Optional[int] = None
+    checkpoint_every_n_train_steps: Optional[int] = None
     validation_only: bool = False
     debug: bool = False
     strict_loading: bool = True
@@ -297,13 +335,24 @@ def _train(raw_config: DictConfig) -> None:  # noqa: C901
     callbacks = []
     dirpath = cfg.output
     if not cfg.disable_checkpoint:
-        mc = ModelCheckpoint(
+        epochs = cfg.checkpoint_every_n_epochs
+        steps = cfg.checkpoint_every_n_train_steps
+        intervals = [interval for interval in (epochs, steps) if interval is not None]
+        if len(intervals) > 1 or any(type(interval) is not int or interval < 1 for interval in intervals):
+            msg = "Set at most one checkpoint interval, using a positive integer."
+            raise ValueError(msg)
+        link_last = cfg.save_top_k == -1 and cfg.checkpoint_monitor is None
+        checkpoint_type = _IntervalModelCheckpoint if intervals or link_last else ModelCheckpoint
+        mc = checkpoint_type(
             dirpath=Path(dirpath) / "checkpoints",
-            monitor="val/lddt",
+            filename=cfg.checkpoint_filename,
+            auto_insert_metric_name=cfg.checkpoint_filename is None,
+            monitor=cfg.checkpoint_monitor,
             save_top_k=cfg.save_top_k,
-            save_last=True,
+            save_last="link" if link_last else True,
             mode="max",
-            every_n_epochs=1,
+            every_n_epochs=epochs,
+            every_n_train_steps=steps,
         )
         callbacks = [mc]
 
@@ -343,6 +392,12 @@ def _train(raw_config: DictConfig) -> None:  # noqa: C901
 
 
 if __name__ == "__main__":
-    arg1 = sys.argv[1]
-    arg2 = sys.argv[2:]
-    train(arg1, arg2)
+    parser = argparse.ArgumentParser(description="Launch Boltz training.")
+    parser.add_argument("--config", help="Path to the training YAML")
+    parser.add_argument("args", nargs="*", metavar="key=value")
+    args = parser.parse_args()
+    if args.config is None:
+        if not args.args:
+            parser.error("provide a configuration path with --config or as the first argument")
+        args.config = args.args.pop(0)
+    train(args.config, args.args)

@@ -1,0 +1,37 @@
+data:
+  datasets:
+    - _target_: boltz.data.module.training.DatasetConfig
+      target_dir: data/openfold3_short
+      manifest_path: data/openfold3_short/boltz_manifest.json
+      msa_dir: ""
+      openfold_ccd_path: experiments/scratch/.cache/boltz/ccd.pkl
+      openfold_max_msa_rows: 4096
+      prob: 1.0
+      sampler:
+        _target_: boltz.data.sample.random.RandomSampler
+      cropper: null
+
+  filters: []
+  tokenizer:
+    _target_: boltz.data.tokenize.boltz.BoltzTokenizer
+  featurizer:
+    _target_: boltz.data.feature.featurizer.BoltzFeaturizer
+  symmetries: ""
+  max_tokens: 200
+  max_atoms: 3072
+  max_seqs: 128
+  pad_to_max_tokens: true
+  pad_to_max_atoms: true
+  pad_to_max_seqs: true
+  samples_per_epoch: 430418
+  batch_size: 4
+  num_workers: 4
+  persistent_workers: true
+  prefetch_factor: 2
+  pin_memory: true
+  random_seed: 42
+  return_val_symmetries: false
+  min_dist: 2.0
+  max_dist: 22.0
+  num_bins: 64
+  atoms_per_window_queries: 32
